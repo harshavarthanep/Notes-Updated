@@ -20067,7 +20067,8 @@ window.zdScrollToNode = function (node) {
         if (dawn) return ['#31406b', '#ef9a68', '#ffd6a2'];
         if (dusk) return ['#243055', '#e8785a', '#ffc08c'];
         if (k === 'storm') return ['#48536a', '#6c7891', '#59647a'];
-        if (k === 'rain' || k === 'drizzle' || k === 'sleet') return ['#6f8griffin', '#93a6bd', '#7f92a9'].map(x => x.replace('griffin', '3'));
+        // if (k === 'rain' || k === 'drizzle' || k === 'sleet') return ['#6f8griffin', '#93a6bd', '#7f92a9'].map(x => x.replace('griffin', '3'));
+        if (k === 'rain' || k === 'drizzle' || k === 'sleet') return ['#6f8397', '#93a6bd', '#7f92a9'];
         if (k === 'snow') return ['#a3b1c4', '#d3dce8', '#b6c2d2'];
         if (k === 'fog') return ['#b0b8c4', '#d6dce4', '#c2c9d3'];
         if (k === 'overcast') return ['#8b98aa', '#adb9c8', '#9aa6b6'];
@@ -20637,6 +20638,126 @@ window.zdScrollToNode = function (node) {
     /* mobile menu entry */
     setTimeout(() => { try { zdMenuInject2('wx', 'wxOpen', 'Weather & ambience', IC.rain); } catch (e) {} }, 1000);
 })();
+
+    // New Code
+    /* ============================================================
+   V10.1 — WEATHER REPAIR
+   Registers the two switches independently of V10.0's own
+   registration, mounts the header button defensively, forces a
+   first paint, and prints a diagnostic line to the console.
+   Safe to keep in production permanently.
+============================================================ */
+(function zd101() {
+    if (window.__zd101) return; window.__zd101 = true;
+
+    const $ = id => document.getElementById(id);
+    const RAIN = '<path stroke-linecap="round" stroke-linejoin="round" d="M5 14a4 4 0 004 4h8a4.5 4.5 0 10-.6-8.9A5 5 0 005 14zM8 20l-1 2m5-2l-1 2m5-2l-1 2"/>';
+    const SUN  = '<circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4l1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4l1.4-1.4"/>';
+
+    /* ---------- 1. diagnostics ---------- */
+    setTimeout(() => {
+        const ok = !!$('wx');
+        console.log('%c[ZenDocs V10] ' + (ok ? 'weather layer OK' : 'weather layer MISSING — V10.0 threw early'),
+            'color:' + (ok ? '#4ade80' : '#ef4444') + ';font-weight:700',
+            { sky: ok, button: !!$('wx-btn'), panel: !!$('wx-p'),
+              features: typeof ZD_FEATURES !== 'undefined' ? ZD_FEATURES.map(f => f.id) : 'unreachable',
+              cached: (() => { try { return JSON.parse(localStorage.getItem('zdWx') || 'null'); } catch (e) { return null; } })() });
+    }, 3000);
+
+    /* ---------- 2. force-register the switches (retries until it sticks) ---------- */
+    let tries = 0;
+    const reg = setInterval(() => {
+        tries++;
+        if (tries > 40) { clearInterval(reg); return; }
+        if (typeof ZD_FEATURES === 'undefined') return;
+        try {
+            if (typeof ZD_FEAT_ICONS === 'undefined') window.ZD_FEAT_ICONS = {};
+            if (!ZD_FEATURES.some(f => f.id === 'wx'))
+                ZD_FEATURES.push({ id: 'wx', label: 'Live weather backdrop', fns: [] });
+            if (!ZD_FEATURES.some(f => f.id === 'autotheme'))
+                ZD_FEATURES.push({ id: 'autotheme', label: 'Auto day / night theme', fns: [] });
+            ZD_FEAT_ICONS.wx = RAIN;
+            ZD_FEAT_ICONS.autotheme = SUN;
+            clearInterval(reg);
+            console.log('%c[ZenDocs V10] switches registered', 'color:#4ade80;font-weight:700');
+        } catch (e) { console.warn('[V10.1] register failed', e); }
+    }, 400);
+
+    /* ---------- 3. safety net: inject the rows if renderFeatures misses them ---------- */
+    const _rf = window.renderFeatures;
+    if (typeof _rf === 'function') {
+        window.renderFeatures = function () {
+            const r = _rf.apply(this, arguments);
+            setTimeout(() => {
+                const list = $('feat-list');
+                if (!list) return;
+                const has = t => Array.from(list.querySelectorAll('.zd-frow span')).some(s => s.textContent.trim() === t);
+                const flags = (typeof zdFlags === 'function') ? zdFlags() : {};
+                const add = (id, label, ico) => {
+                    if (has(label)) return;
+                    const on = flags[id] !== false;
+                    const d = document.createElement('div');
+                    d.className = 'zd-frow' + (on ? '' : ' off');
+                    d.innerHTML = `<span class="zd-fico"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">${ico}</svg></span>
+                        <span class="text-xs text-text flex-1 min-w-0">${label}</span>
+                        <button class="zd-sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}"><span class="zd-sw-knob"></span></button>`;
+                    d.querySelector('button').onclick = () => {
+                        if (typeof featToggle === 'function') featToggle(id);
+                        else showToast('Could not toggle — reload the page.');
+                    };
+                    list.appendChild(d);
+                };
+                add('wx', 'Live weather backdrop', RAIN);
+                add('autotheme', 'Auto day / night theme', SUN);
+            }, 40);
+            return r;
+        };
+    }
+
+    /* ---------- 4. mount the header button if V10.0 failed to ---------- */
+    setTimeout(() => {
+        if ($('wx-btn')) return;
+        const b = document.createElement('button');
+        b.id = 'wx-btn'; b.type = 'button';
+        b.onclick = () => { if (typeof wxOpen === 'function') wxOpen(); };
+        const bar = $('logged-in-controls');
+        const anchor = bar && (bar.querySelector('.zd-hgrp') || bar.firstElementChild);
+        try {
+            if (anchor && anchor.parentElement) anchor.parentElement.insertBefore(b, anchor);
+            else if (bar) bar.insertBefore(b, bar.firstChild);
+            else throw 0;
+        } catch (e) {
+            /* last resort — float it so the feature is never unreachable */
+            b.style.cssText = 'position:fixed;top:14px;right:220px;z-index:52;';
+            document.body.appendChild(b);
+        }
+        console.log('[ZenDocs V10] header button mounted by repair patch');
+    }, 2000);
+
+    /* ---------- 5. force a first paint ---------- */
+    setTimeout(() => {
+        const enabled = (typeof zdFeatOn !== 'function') || zdFeatOn('wx');
+        if (!enabled) { console.log('[ZenDocs V10] backdrop switched OFF in settings'); return; }
+        if (!$('wx')) { console.warn('[ZenDocs V10] no #wx element — V10.0 did not finish loading'); return; }
+        if (typeof zdWxRefresh === 'function') zdWxRefresh();
+    }, 3600);
+
+    /* ---------- 6. manual test helpers ---------- */
+    window.zdWxTest = function (kind) {
+        /* zdWxTest('storm') · 'rain' · 'snow' · 'fog' · 'clear' · 'night' */
+        const codes = { clear: 0, partly: 2, overcast: 3, fog: 45, drizzle: 53, rain: 63, snow: 73, storm: 95 };
+        let w = null; try { w = JSON.parse(localStorage.getItem('zdWx') || 'null'); } catch (e) {}
+        if (!w) w = { temp: 22, feels: 22, hum: 60, wind: 8, hourly: [], place: 'Test', at: Date.now() };
+        if (kind === 'night') w.isDay = false;
+        else if (kind === 'day') w.isDay = true;
+        else if (codes[kind] !== undefined) w.code = codes[kind];
+        w.at = Date.now();
+        localStorage.setItem('zdWx', JSON.stringify(w));
+        location.reload();
+    };
+    console.log('%c[ZenDocs V10] test with zdWxTest("storm") · "rain" · "snow" · "night" · "clear"',
+        'color:#38bdf8;font-weight:700');
+})();    
 
     /* ============================================================
        INIT
