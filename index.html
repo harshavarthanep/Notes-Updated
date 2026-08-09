@@ -20811,6 +20811,240 @@ window.zdScrollToNode = function (node) {
 
     console.log('%c[V10.2] layering, moon, mobile & load-order fixes applied', 'color:#4ade80;font-weight:700');
 })();   
+
+    // New Code
+
+    /* ============================================================
+   V10.3 — WEATHER: FINAL LAYERING & POLISH
+   1 Notes invisible  → the sky now lives INSIDE the editor, so the
+     paper is always painted above it (z-index fighting is over)
+   2 Light mode at night looked harsh → a soft "dusk" treatment
+     with a warm, lamplit paper instead of deep midnight
+   3 Location asked repeatedly → the grant is remembered via the
+     Permissions API; only a real denial ever re-prompts
+============================================================ */
+(function zd103() {
+    if (window.__zd103) return; window.__zd103 = true;
+    const $ = id => document.getElementById(id);
+
+    /* ============================================================
+       1 · MOVE THE SKY INSIDE THE EDITOR
+       Why: #wx was a child of <body>. Its z-index competed with the
+       editor's PARENT container (which sits at z-index auto), not
+       with the editor itself — so the sky always won and buried the
+       paper. As a child of #editor-wrapper it shares the paper's
+       stacking context, and the paper simply paints on top.
+    ============================================================ */
+    function relocate() {
+        const wx = $('wx'), host = $('editor-wrapper');
+        if (!wx || !host) return false;
+        if (wx.parentElement === host) return true;
+        host.insertBefore(wx, host.firstChild);
+        if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+        /* a transformed/filtered ancestor breaks position:fixed —
+           detect it and fall back to absolute full-height coverage */
+        let el = host, broken = false;
+        while (el && el !== document.body) {
+            const cs = getComputedStyle(el);
+            if (cs.transform !== 'none' || cs.filter !== 'none' ||
+                cs.perspective !== 'none' || (cs.contain || '').indexOf('paint') >= 0) { broken = true; break; }
+            el = el.parentElement;
+        }
+        wx.dataset.mode = broken ? 'abs' : 'fixed';
+        return true;
+    }
+    function place() {
+        const wx = $('wx'), host = $('editor-wrapper');
+        if (!wx || !host || wx.parentElement !== host) return;
+        if (wx.dataset.mode === 'abs') {
+            wx.style.cssText += ';position:absolute;left:0;top:0;width:100%;';
+            wx.style.height = Math.max(host.scrollHeight, host.clientHeight) + 'px';
+        } else {
+            const r = host.getBoundingClientRect();
+            wx.style.position = 'fixed';
+            wx.style.left = r.left + 'px'; wx.style.top = r.top + 'px';
+            wx.style.width = r.width + 'px'; wx.style.height = r.height + 'px';
+        }
+    }
+    document.head.insertAdjacentHTML('beforeend', `<style>
+    /* the sky sits at the bottom of the editor's own stack */
+    #editor-wrapper > #wx{z-index:0!important;}
+    /* the paper is always above it, and always opaque */
+    #paper-container{position:relative!important;z-index:3!important;
+        background:var(--paper-bg)!important;}
+    #paper-container .ql-editor{position:relative;z-index:1;}
+    /* the ruler, toolbar and any editor chrome stay above too */
+    #ruler-wrap{position:relative;z-index:4;}
+    #fold-gutter,#zd-sweep,#lk-veil{z-index:5;}
+    </style>`);
+    relocate(); place();
+    setInterval(() => { relocate(); place(); }, 900);
+    addEventListener('resize', place);
+    addEventListener('scroll', place, true);
+
+    /* ============================================================
+       2 · DUSK MODE — light theme at night
+       Deep-space navy under a cream interface reads as a mistake.
+       At night in light mode the sky becomes a soft indigo-to-peach
+       dusk, the stars fade back, and the paper warms as if lit by a
+       desk lamp — so the whole page reads as one scene.
+    ============================================================ */
+    document.head.insertAdjacentHTML('beforeend', `<style>
+    /* ---- the sky softens to twilight ---- */
+    body.wx-dusk #wx .wx-sky{
+        background:linear-gradient(178deg,#4a4570 0%,#7d6a86 34%,#c08a83 62%,#e8ab8a 84%,#f2c49c 100%)!important;}
+    body.wx-dusk #wx .wx-star{opacity:.34!important;animation:none!important;}
+    body.wx-dusk #wx .wx-mote{opacity:.4!important;}
+    body.wx-dusk #wx .wx-moon{opacity:.82;}
+    body.wx-dusk #wx .wx-moon .mn-lit{fill:#fff6ea;}
+    body.wx-dusk #wx .wx-moon .mn-dark{fill:#5a4f70;opacity:.4;}
+    body.wx-dusk #wx .wx-halo{background:radial-gradient(circle,rgba(255,232,204,.26),transparent 66%)!important;}
+    body.wx-dusk #wx .wx-horizon{
+        background:radial-gradient(ellipse at 50% 100%,rgba(255,206,150,.5),transparent 72%)!important;opacity:1;}
+    body.wx-dusk #wx.on{opacity:.9;}
+    /* ---- the paper warms, as if under a lamp ---- */
+    body.wx-dusk #paper-container{
+        background:linear-gradient(175deg,#fffaf0,#fdf3e4 62%,#f9ecdc)!important;
+        box-shadow:0 0 0 1px rgba(160,120,80,.1),0 18px 60px rgba(60,36,20,.22),
+                   0 0 90px 26px rgba(255,210,150,.14)!important;}
+    body.wx-dusk #paper-container .ql-editor{color:#3a2f24;}
+    /* ---- chrome picks up the same warmth ---- */
+    body.wx-dusk.wx-amb #sidebar,body.wx-dusk.wx-amb .zd-header,
+    body.wx-dusk.wx-amb #toolbar.ql-toolbar{
+        background-image:linear-gradient(160deg,rgba(120,96,132,.16),rgba(232,171,138,.1))!important;}
+
+    /* ---- the mirror case: dark theme in broad daylight ---- */
+    body.wx-daydark #wx .wx-sky{
+        background:linear-gradient(178deg,#1b2740 0%,#2c3d5c 46%,#3d4f6b 100%)!important;}
+    body.wx-daydark #wx .wx-sun{opacity:.55;}
+    body.wx-daydark #wx .wx-cloud{opacity:.5;}
+    body.wx-daydark #wx.on{opacity:.72;}
+    </style>`);
+
+    function isNight() {
+        let w = null; try { w = JSON.parse(localStorage.getItem('zdWx') || 'null'); } catch (e) {}
+        if (w && w.sunrise && w.sunset) { const n = Date.now(); return !(n >= w.sunrise && n <= w.sunset); }
+        if (w && w.isDay !== undefined) return !w.isDay;
+        const h = new Date().getHours();
+        return h < 6 || h >= 18;
+    }
+    function wxOn() { try { return typeof zdFeatOn !== 'function' || zdFeatOn('wx'); } catch (e) { return true; } }
+    function syncMood() {
+        const active = wxOn() && $('wx') && $('wx').classList.contains('on');
+        const light = !document.documentElement.classList.contains('dark');
+        const night = isNight();
+        document.body.classList.toggle('wx-dusk', !!(active && light && night));
+        document.body.classList.toggle('wx-daydark', !!(active && !light && !night));
+    }
+    setInterval(syncMood, 1500);
+    setTimeout(syncMood, 1200);
+    try {
+        new MutationObserver(syncMood).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+        const wx = $('wx');
+        if (wx) new MutationObserver(syncMood).observe(wx, { attributes: true, attributeFilter: ['class'] });
+    } catch (e) {}
+
+    /* ============================================================
+       3 · REMEMBER THE LOCATION GRANT
+       Once you allow it, we never prompt again — the Permissions API
+       tells us the grant is standing, so we read the position
+       silently. Only a genuine denial (or a browser that forgets)
+       causes another prompt.
+    ============================================================ */
+    const LK = 'zdWxGeo';                      /* { lat, lon, at } */
+    const saveGeo = (la, lo) => { try { localStorage.setItem(LK, JSON.stringify({ lat: la, lon: lo, at: Date.now() })); } catch (e) {} };
+    const readGeo = () => { try { return JSON.parse(localStorage.getItem(LK) || 'null'); } catch (e) { return null; } };
+
+    async function permState() {
+        try {
+            if (!navigator.permissions || !navigator.permissions.query) return 'unknown';
+            const p = await navigator.permissions.query({ name: 'geolocation' });
+            return p.state;                     /* granted | prompt | denied */
+        } catch (e) { return 'unknown'; }
+    }
+
+    /* replace V10.0's refresh with a permission-aware version */
+    const _refresh = window.zdWxRefresh;
+    window.zdWxRefresh = async function (silent) {
+        const st = await permState();
+        const cached = readGeo();
+
+        /* already granted → read silently, no prompt shown by the browser */
+        if (st === 'granted' || (st === 'unknown' && cached)) {
+            navigator.geolocation.getCurrentPosition(
+                p => { saveGeo(p.coords.latitude, p.coords.longitude); pull(p.coords.latitude, p.coords.longitude); },
+                () => { if (cached) pull(cached.lat, cached.lon); },
+                { enableHighAccuracy: false, timeout: 12000, maximumAge: 5 * 60 * 1000 });
+            if (!silent) { try { showToast('Updating conditions…'); } catch (e) {} }
+            return;
+        }
+        /* denied → use whatever we last had, and say so once */
+        if (st === 'denied') {
+            if (cached) pull(cached.lat, cached.lon);
+            if (!silent) { try { showToast('Location is blocked for this site — enable it in your browser settings.', 5000); } catch (e) {} }
+            return;
+        }
+        /* not asked yet → this is the one time the prompt appears */
+        navigator.geolocation.getCurrentPosition(
+            p => { saveGeo(p.coords.latitude, p.coords.longitude); pull(p.coords.latitude, p.coords.longitude); },
+            () => { if (cached) pull(cached.lat, cached.lon); },
+            { enableHighAccuracy: false, timeout: 12000, maximumAge: 0 });
+    };
+
+    /* fetch straight into V10.0's cache, then trigger its repaint */
+    async function pull(lat, lon) {
+        try {
+            const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat.toFixed(4) + '&longitude=' + lon.toFixed(4)
+                + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,cloud_cover,wind_speed_10m,precipitation'
+                + '&hourly=temperature_2m,weather_code,precipitation_probability'
+                + '&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,uv_index_max'
+                + '&timezone=auto&forecast_days=2&forecast_hours=12';
+            const r = await fetch(u);
+            if (!r.ok) return;
+            const j = await r.json(), cu = j.current || {}, dl = j.daily || {}, hr = j.hourly || {};
+            let prev = {}; try { prev = JSON.parse(localStorage.getItem('zdWx') || '{}'); } catch (e) {}
+            const w = {
+                code: cu.weather_code | 0, temp: cu.temperature_2m, feels: cu.apparent_temperature,
+                hum: cu.relative_humidity_2m, isDay: cu.is_day === 1, cloud: cu.cloud_cover,
+                wind: cu.wind_speed_10m, precip: cu.precipitation,
+                hi: dl.temperature_2m_max ? dl.temperature_2m_max[0] : null,
+                lo: dl.temperature_2m_min ? dl.temperature_2m_min[0] : null,
+                uv: dl.uv_index_max ? dl.uv_index_max[0] : null,
+                sunrise: dl.sunrise ? new Date(dl.sunrise[0]).getTime() : null,
+                sunset: dl.sunset ? new Date(dl.sunset[0]).getTime() : null,
+                hourly: (hr.time || []).slice(0, 12).map((t, i) => ({
+                    t: new Date(t).getTime(), temp: hr.temperature_2m[i], code: hr.weather_code[i],
+                    pop: hr.precipitation_probability ? hr.precipitation_probability[i] : 0
+                })).filter(x => x.t > Date.now() - 36e5),
+                lat: lat, lon: lon, place: prev.place || '', at: Date.now()
+            };
+            localStorage.setItem('zdWx', JSON.stringify(w));
+            /* nudge V10.0 to repaint from the fresh cache */
+            if (typeof zdWxTest === 'function') zdWxTest('__refresh');
+            syncMood();
+            /* place name, once */
+            if (!w.place) {
+                try {
+                    const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?latitude=${lat}&longitude=${lon}&count=1&language=en&format=json`);
+                    const gj = await g.json();
+                    if (gj.results && gj.results[0]) {
+                        w.place = gj.results[0].name + (gj.results[0].admin1 ? ', ' + gj.results[0].admin1 : '');
+                        localStorage.setItem('zdWx', JSON.stringify(w));
+                    }
+                } catch (e) {}
+            }
+        } catch (e) { console.warn('[V10.3:fetch]', e); }
+    }
+
+    /* keep it fresh without ever re-prompting */
+    setInterval(() => { if (wxOn()) zdWxRefresh(true); }, 10 * 60 * 1000);
+    setTimeout(() => { if (wxOn()) zdWxRefresh(true); }, 2500);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && wxOn()) { place(); syncMood(); }
+    });
+
+    console.log('%c[V10.3] layering, dusk mode & permission memory applied', 'color:#4ade80;font-weight:700');
+})();
         
     /* ============================================================
        INIT
