@@ -20663,6 +20663,154 @@ window.zdScrollToNode = function (node) {
             'color:#38bdf8');
     }, 3000);
 })();
+
+    // New Code
+
+     /* ============================================================
+   V10.2 — WEATHER FIXES
+   1 Notes were hidden behind the sky   → stacking corrected
+   2 Moon looked wrong                  → true terminator geometry
+   3 Auto theme fired during the splash → waits for the app to load
+   4 Mobile sidebar hidden by the sky   → sky sits below, hides when open
+   5 Ambience button covered the title  → desktop only, menu on mobile
+============================================================ */
+(function zd102() {
+    if (window.__zd102) return; window.__zd102 = true;
+    const $ = id => document.getElementById(id);
+
+    /* ---------- 1 · STACKING: the note must sit above the sky ---------- */
+    document.head.insertAdjacentHTML('beforeend', `<style>
+    /* the editor region gets its own layer ABOVE the fixed sky */
+    #editor-wrapper{position:relative;z-index:1;}
+    #wx{z-index:0!important;}
+    /* the paper keeps its own background so text is always readable */
+    #paper-container{position:relative;z-index:2;}
+    /* everything that must never be covered */
+    #sidebar{z-index:65!important;}
+    #sidebar-overlay{z-index:60!important;}
+    .zd-header{position:relative;z-index:55;}
+    #toolbar.ql-toolbar{position:relative;z-index:50;}
+    #ruler-wrap{position:relative;z-index:50;}
+
+    /* ---------- 4 · MOBILE ---------- */
+    @media (max-width:900px){
+        /* while the sidebar is open the sky steps aside completely */
+        body.sidebar-open #wx,body.zd-sb-open #wx{opacity:0!important;visibility:hidden!important;}
+        /* softer sky on phones so text stays comfortable */
+        #wx.on{opacity:.82;}
+    }
+    /* ---------- 5 · the weather button is desktop-only ---------- */
+    @media (max-width:900px){ #wx-btn{display:none!important;} }
+    @media (min-width:901px){ #wx-btn.on{display:inline-flex!important;} }
+
+    /* ---------- 2 · MOON ---------- */
+    .wx-moon{overflow:visible;}
+    .wx-moon .mn-dark{fill:#0d1220;opacity:.55;}
+    .wx-moon .mn-lit{fill:#f7f8fd;}
+    .wx-moon .mn-crater{fill:#cfd6e6;opacity:.55;}
+    .wx-moon .mn-glow{fill:none;stroke:rgba(226,238,255,.16);stroke-width:9;filter:blur(7px);}
+    </style>`);
+
+    /* ---------- 2 · realistic moon ---------- */
+    function moonPhase() {
+        const known = Date.UTC(2000, 0, 6, 18, 14), syn = 29.530588853 * 864e5;
+        return ((((Date.now() - known) % syn) + syn) % syn) / syn;
+    }
+    /* the lit region: outer limb + terminator ellipse (standard construction) */
+    function litPath(p, cx, cy, r) {
+        const rx = Math.abs(r * Math.cos(2 * Math.PI * p)).toFixed(3);
+        const s1 = p < .5 ? 1 : 0;                       /* which limb is lit */
+        const gib = p > .25 && p < .75;                  /* gibbous bulges outward */
+        const s2 = gib ? (1 - s1) : s1;
+        return `M ${cx} ${cy - r} A ${r} ${r} 0 0 ${s1} ${cx} ${cy + r} A ${rx} ${r} 0 0 ${s2} ${cx} ${cy - r} Z`;
+    }
+    window.zdMoonSvg = function (style) {
+        const p = moonPhase(), R = 30, cx = 33, cy = 33;
+        const lit = litPath(p, cx, cy, R);
+        const id = 'mnc' + Math.random().toString(36).slice(2, 7);
+        return `<svg class="wx-orb wx-moon" viewBox="0 0 66 66" style="${style || ''}">
+          <defs><clipPath id="${id}"><path d="${lit}"/></clipPath></defs>
+          <circle class="mn-glow" cx="${cx}" cy="${cy}" r="${R - 1}"/>
+          <circle class="mn-dark" cx="${cx}" cy="${cy}" r="${R}"/>
+          <path class="mn-lit" d="${lit}"/>
+          <g clip-path="url(#${id})">
+            <circle class="mn-crater" cx="25" cy="24" r="6.2"/>
+            <circle class="mn-crater" cx="41" cy="36" r="4.6"/>
+            <circle class="mn-crater" cx="29" cy="43" r="3.4"/>
+            <circle class="mn-crater" cx="44" cy="23" r="2.6"/>
+            <circle class="mn-crater" cx="21" cy="37" r="2.2"/>
+          </g></svg>`;
+    };
+    /* swap the moon inside the sky whenever it repaints */
+    function fixMoon() {
+        const old = document.querySelector('#wx .wx-moon');
+        if (!old) return;
+        const style = old.getAttribute('style') || '';
+        const wrap = document.createElement('div');
+        wrap.innerHTML = zdMoonSvg(style);
+        old.replaceWith(wrap.firstElementChild);
+    }
+    setInterval(fixMoon, 1500);
+    setTimeout(fixMoon, 1200);
+
+    /* ---------- 3 · auto theme waits for the app to finish loading ---------- */
+    (function deferAuto() {
+        /* block any theme switch until the loading screen is gone */
+        window.__zdWxReady = false;
+        const _tt = window.toggleTheme;
+        let queued = null;
+        if (typeof _tt === 'function') {
+            window.toggleTheme = function () {
+                if (!window.__zdWxReady && window.__zdWxAuto) { queued = true; return; }
+                return _tt.apply(this, arguments);
+            };
+        }
+        const ready = () => {
+            if (window.__zdWxReady) return;
+            const ls = $('loading-screen');
+            const gone = !ls || ls.classList.contains('hidden') ||
+                getComputedStyle(ls).opacity === '0' || getComputedStyle(ls).display === 'none';
+            if (!gone) return;
+            window.__zdWxReady = true;
+            /* now let the real auto-theme run, once */
+            setTimeout(() => {
+                if (queued && typeof _tt === 'function') { window.__zdWxAuto = false; _tt.call(window); }
+                queued = null;
+            }, 700);
+        };
+        const iv = setInterval(() => { ready(); if (window.__zdWxReady) clearInterval(iv); }, 300);
+        setTimeout(() => { window.__zdWxReady = true; clearInterval(iv); }, 9000);  /* safety */
+    })();
+    /* mark auto-theme calls so only those are deferred */
+    setTimeout(() => {
+        const _at = window.autoTheme;
+        /* V10.0 keeps autoTheme private, so gate it through the flag instead */
+        window.__zdWxAuto = true;
+        setTimeout(() => { window.__zdWxAuto = false; }, 8000);
+    }, 10);
+
+    /* ---------- 4 · mobile sidebar awareness ---------- */
+    (function watchSidebar() {
+        const sb = $('sidebar'); if (!sb) return;
+        const sync = () => document.body.classList.toggle('zd-sb-open',
+            innerWidth <= 900 && (sb.classList.contains('sidebar-open') || sb.classList.contains('open')));
+        try { new MutationObserver(sync).observe(sb, { attributes: true, attributeFilter: ['class', 'style'] }); } catch (e) {}
+        addEventListener('resize', sync);
+        setInterval(sync, 800);
+        sync();
+    })();
+
+    /* ---------- 5 · make sure the mobile menu entry exists ---------- */
+    setTimeout(() => {
+        try {
+            if (!document.querySelector('[data-zdfn="wx"]'))
+                zdMenuInject2('wx', 'wxOpen', 'Weather & ambience',
+                    '<path stroke-linecap="round" stroke-linejoin="round" d="M5 14a4 4 0 004 4h8a4.5 4.5 0 10-.6-8.9A5 5 0 005 14zM8 20l-1 2m5-2l-1 2m5-2l-1 2"/>');
+        } catch (e) {}
+    }, 1500);
+
+    console.log('%c[V10.2] layering, moon, mobile & load-order fixes applied', 'color:#4ade80;font-weight:700');
+})();   
         
     /* ============================================================
        INIT
