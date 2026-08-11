@@ -17669,9 +17669,19 @@ window.zdScrollToNode = function (node) {
     .dr2-why{display:inline-flex;align-items:center;gap:4px;font-size:8.5px;font-weight:900;
         letter-spacing:.07em;text-transform:uppercase;color:var(--pc,rgb(var(--accent-rgb)));margin-bottom:3px;}
     .dr2-why svg{width:10px;height:10px;}
-   .dr2-ti{font-size:12.5px;font-weight:700;color:var(--text-color);line-height:1.3;
-        overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-    .dr2-ex{font-size:10px;color:#9ca3af;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+   /* the card and its column must be allowed to shrink below their content */
+    .dr2-card{align-items:flex-start;}
+    .dr2-card > span{min-width:0;flex:1 1 auto;overflow:hidden;}
+    .dr2-why{flex-wrap:wrap;}
+    /* title: wraps to a second line, then clamps */
+    .dr2-ti{font-size:12.5px;font-weight:700;color:var(--text-color);line-height:1.35;
+        white-space:normal;overflow-wrap:anywhere;word-break:break-word;
+        display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+    /* preview: two lines on phones, one on wider screens */
+    .dr2-ex{font-size:10px;color:#9ca3af;margin-top:3px;line-height:1.45;
+        white-space:normal;overflow-wrap:anywhere;word-break:break-word;
+        display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+    @media (min-width:640px){ .dr2-ex{-webkit-line-clamp:1;} }
     .dr2-empty{text-align:center;padding:26px 16px;color:#9ca3af;font-size:11.5px;line-height:1.7;}
     .dr2-empty svg{width:34px;height:34px;margin:0 auto 10px;opacity:.4;}
     .dr2-skel{height:74px;border-radius:18px;background:var(--bg-color);
